@@ -1,0 +1,70 @@
+name: Deploy to S3
+
+on:
+  workflow_dispatch: {}
+    inputs:
+      environment:
+        description: "Select environment"
+        required: true
+        type: choice
+        options:
+          - dev
+          - stage
+          - prod
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set Dynamic Env Variables
+        id: setvars
+        run: |
+          ENV="${{ github.event.inputs.environment }}"
+          echo "ENVIRONMENT=$ENV" >> $GITHUB_ENV
+          
+          BUCKET="ps-s3-$ENV-$(date +%s)"
+          echo "BUCKET_NAME=$BUCKET" >> $GITHUB_ENV
+          
+          echo "Environment: $ENV"
+          echo "Bucket: $BUCKET"
+
+      - name: Check if bucket exists
+        id: check_bucket
+        run: |
+          if aws s3api head-bucket --bucket "${{ env.BUCKET_NAME }}" 2>/dev/null; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create S3 bucket if not exists
+        if: steps.check_bucket.outputs.exists == 'false'
+        run: |
+          aws s3api create-bucket \
+            --bucket "${{ env.BUCKET_NAME }}" \
+            --create-bucket-configuration LocationConstraint="${{ env.AWS_REGION }}"
+
+      - name: Enable Versioning - Only for PROD
+        if: env.ENVIRONMENT == 'prod' && steps.check_bucket.outputs.exists == 'false'
+        run: |
+          aws s3api put-bucket-versioning \
+            --bucket "${{ env.BUCKET_NAME }}" \
+            --versioning-configuration Status=Enabled
+
+      - name: Upload index.html
+        run: |
+          aws s3 cp ./index.html "s3://${{ env.BUCKET_NAME }}/index.html"
