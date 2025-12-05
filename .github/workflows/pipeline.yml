@@ -58,9 +58,14 @@ jobs:
       - name: Create S3 bucket if not exists
         if: steps.check_bucket.outputs.exists == 'false'
         run: |
-          aws s3api create-bucket \
-            --bucket "${{ env.BUCKET_NAME }}" \
-            --create-bucket-configuration LocationConstraint="${{ env.AWS_REGION }}"
+          if [ "${{ env.AWS_REGION }}" = "us-east-1" ]; then
+            aws s3api create-bucket \
+              --bucket "${{ env.BUCKET_NAME }}"
+          else
+            aws s3api create-bucket \
+              --bucket "${{ env.BUCKET_NAME }}" \
+              --create-bucket-configuration LocationConstraint="${{ env.AWS_REGION }}"
+          fi
 
       - name: Enable Versioning - Only for PROD
         if: env.ENVIRONMENT == 'prod' && steps.check_bucket.outputs.exists == 'false'
